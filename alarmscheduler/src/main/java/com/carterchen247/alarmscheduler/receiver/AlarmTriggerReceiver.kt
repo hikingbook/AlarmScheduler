@@ -12,12 +12,15 @@ import com.carterchen247.alarmscheduler.extension.toMap
 import com.carterchen247.alarmscheduler.logger.LogMessage
 import com.carterchen247.alarmscheduler.logger.Logger
 import com.carterchen247.alarmscheduler.model.DataPayload
+import com.carterchen247.alarmscheduler.worker.RescheduleAlarmWorker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal class AlarmTriggerReceiver : BroadcastReceiver() {
 
     private val alarmSchedulerImpl = ServiceLocator.provideAlarmSchedulerImpl()
-    private val alarmStateDataSource = ServiceLocator.provideAlarmStateDataSource()
 
     override fun onReceive(context: Context, intent: Intent) {
         Logger.info(LogMessage.onBroadcastReceiverOnReceiveInvoked(this))
@@ -36,18 +39,33 @@ internal class AlarmTriggerReceiver : BroadcastReceiver() {
             return
         }
 
-        Logger.info(LogMessage.onCreateAlarmTask(alarmType, alarmId))
-        try {
-            val alarmTask = alarmTaskFactory.createAlarmTask(alarmType)
-            alarmTask.onAlarmFires(alarmId, DataPayload(bundle.toMap()))
-        } catch (throwable: Throwable) {
-            ErrorHandler.handleError(ExceptionFactory.failedToCreateAlarmTask(throwable))
-        }
+        val pendingResult = goAsync()
+        val occurrenceId = intent.getStringExtra(Constant.ALARM_OCCURRENCE_ID).orEmpty()
         applicationScope.launch {
             try {
-                alarmStateDataSource.removeAlarm(alarmId)
-            } catch (exception: Throwable) {
-                ErrorHandler.handleError(ExceptionFactory.failedToRemoveAlarmState(exception))
+                // A durable claim rejects duplicate and stale deliveries before client callbacks.
+                val completed = try {
+                    alarmSchedulerImpl.completeAlarm(alarmId, occurrenceId)
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    RescheduleAlarmWorker.enqueue(context.applicationContext)
+                    ErrorHandler.handleError(ExceptionFactory.failedToRemoveAlarmState(exception))
+                    false
+                }
+                if (completed) {
+                    withContext(Dispatchers.Main) {
+                        Logger.info(LogMessage.onCreateAlarmTask(alarmType, alarmId))
+                        try {
+                            val alarmTask = alarmTaskFactory.createAlarmTask(alarmType)
+                            alarmTask.onAlarmFires(alarmId, DataPayload(bundle.toMap()))
+                        } catch (throwable: Throwable) {
+                            ErrorHandler.handleError(ExceptionFactory.failedToCreateAlarmTask(throwable))
+                        }
+                    }
+                }
+            } finally {
+                pendingResult.finish()
             }
         }
     }

@@ -8,13 +8,13 @@ import com.carterchen247.alarmscheduler.event.EventDispatcher
 import com.carterchen247.alarmscheduler.event.ScheduleExactAlarmPermissionGrantedEvent
 import com.carterchen247.alarmscheduler.logger.LogMessage
 import com.carterchen247.alarmscheduler.logger.Logger
-import com.carterchen247.alarmscheduler.service.RescheduleAlarmService
+import com.carterchen247.alarmscheduler.worker.RescheduleAlarmWorker
 
 internal class ScheduleExactAlarmPermissionGrantedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Logger.info(LogMessage.onBroadcastReceiverOnReceiveInvoked(this))
         if (intent.action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED) {
-            RescheduleAlarmService.startService(context)
+            RescheduleAlarmWorker.enqueue(context)
             EventDispatcher.dispatchEvent(ScheduleExactAlarmPermissionGrantedEvent)
         }
     }

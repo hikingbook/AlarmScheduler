@@ -20,9 +20,6 @@
             </intent-filter>
         </receiver>
 
-        <service
-            android:name=".service.RescheduleAlarmService"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver
             android:name=".receiver.ScheduleExactAlarmPermissionGrantedReceiver"
             android:exported="false">
